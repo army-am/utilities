@@ -318,6 +318,7 @@ const LR=D.money.find(x=>x.p===lastPeriod);
 if(!LR||LR.nach==null)throw new Error('Нет полного последнего периода');
 const PAY={d:M.my_last_date,kv:M.my_last_kv,mm:M.my_last_mm,sum:M.my_last_sum};
 const firstPeriod=D.money[0].p.slice(5)+'.'+D.money[0].p.slice(0,4);
+const pendingAfterPrint=M.gap>0&&Math.abs(M.gap-M.my_last_sum)<0.01&&M.my_last_date.split('.').reverse().join('-')>M.printed.split('.').reverse().join('-');
 const structureStart=new Date(Date.UTC(+lastPeriod.slice(0,4),+lastPeriod.slice(5)-12,1));
 const structureRange=String(structureStart.getUTCMonth()+1).padStart(2,'0')+'.'+structureStart.getUTCFullYear()+' — '+M.last_receipt;
 document.querySelectorAll('.figsub').forEach(el=>{if(el.textContent.includes('сентябрь 2025'))el.textContent=structureRange});
@@ -331,9 +332,9 @@ $('#hero').innerHTML = `
   </div>
   <div class="eq-op">−</div>
   <div class="eq-cell">
-    <div class="eq-lab" data-op="−">Разница учётных балансов</div>
+    <div class="eq-lab" data-op="−">${pendingAfterPrint?"Оплачено после квитанции":"Разница учётных балансов"}</div>
     <div class="eq-val">${fmt(M.gap)} ₽</div>
-    <div class="eq-sub">${Math.abs(M.gap)<0.01?"балансы совпадают":"причину нужно сверить"}</div>
+    <div class="eq-sub">${pendingAfterPrint?"исполнено банком; зачёт УК не подтверждён":Math.abs(M.gap)<0.01?"балансы совпадают":"причину нужно сверить"}</div>
   </div>
   <div class="eq-op">=</div>
   <div class="eq-cell now">
@@ -343,7 +344,7 @@ $('#hero').innerHTML = `
   </div>
  </div>
  <p class="hero-note">Последняя учтённая квитанция: <b>${M.last_receipt}</b>. ${Math.abs(M.gap)<0.01?'Баланс внесённых данных совпадает с этой квитанцией.':'Баланс внесённых данных расходится с этой квитанцией; требуется сверка.'}
-  Это не подтверждённый долг на сегодня: более поздние начисления и платежи могли ещё не поступить.</p>`;
+  ${pendingAfterPrint?'Платежи от '+M.my_last_date+' исполнены банком. В квитанции от '+M.printed+' их ещё нет; дата зачисления УК не установлена. ':''}Баланс учитывает только полученные документы, без ещё не полученных начислений.</p>`;
 
 $('#events').innerHTML = `
  <div class="ev">
@@ -404,7 +405,7 @@ function tipHide(){TT.classList.remove('on')}
 /* ---------- 1. деньги ---------- */
 (function(){
   const all=D.money; let cn=0,cp=0;
-  const full=all.map(d=>{if(d.nach==null)throw new Error('Нет начислений за '+d.p+'; график требует полного периода');cn+=d.nach;cp+=d.pay;return {...d,real:+(cn-cp).toFixed(2)}});
+  const full=all.map(d=>{if(d.nach!=null)cn+=d.nach;cp+=d.pay;return {...d,real:d.nach==null?null:+(cn-cp).toFixed(2)}});
   const data=full.slice(-24);
   const W=700,PL=46,PR=38,PT=16,AX=54,GP=22;
   const HA=84,HB=84,HC=64;
@@ -412,9 +413,9 @@ function tipHide(){TT.classList.remove('on')}
   const H=axY+AX;
   const iw=W-PL-PR, bw=iw/data.length;
   const nice=(m,st)=>Math.ceil(m/st)*st;
-  const topA=nice(Math.max(...data.map(d=>d.nach)),25000);
-  const topB=nice(Math.max(...data.map(d=>d.pay)),25000);
-  const topC=nice(Math.max(...data.map(d=>d.real)),50000);
+  const topA=Math.max(25000,nice(Math.max(...data.map(d=>d.nach||0)),25000));
+  const topB=Math.max(25000,nice(Math.max(...data.map(d=>d.pay||0)),25000));
+  const topC=Math.max(50000,nice(Math.max(...data.map(d=>d.real||0)),50000));
   const sc=(v,y0,hh,top)=>y0+hh-(v/top)*hh;
   let s=mk(W,H);
 
@@ -428,7 +429,7 @@ function tipHide(){TT.classList.remove('on')}
   }
   /* A — начислено */
   panel(yA,HA,topA,'Начислено за месяц, ₽');
-  data.forEach((d,i)=>{const x=PL+i*bw+bw*0.18,w=bw*0.64,yy=sc(d.nach,yA,HA,topA);
+  data.forEach((d,i)=>{const x=PL+i*bw+bw*0.18,w=bw*0.64;if(d.nach==null){s+=txt(x+w/2,yA+HA-5,'?',{a:'middle',size:12});return}const yy=sc(d.nach,yA,HA,topA);
     s+=`<rect x="${x.toFixed(1)}" y="${yy.toFixed(1)}" width="${w.toFixed(1)}" height="${(yA+HA-yy).toFixed(1)}" fill="var(--slate)" rx="2"/>`;
     s+=txt(x+w/2,yy-4,f0(d.nach/1000),{a:'middle',size:9.5,mono:1,w:600,fill:'var(--ink-2)'})});
   /* B — оплачено */
@@ -438,12 +439,14 @@ function tipHide(){TT.classList.remove('on')}
     s+=txt(x+w/2,yy-4,f0(d.pay/1000),{a:'middle',size:9.5,mono:1,w:600,fill:'var(--s-blue)'})});
   /* C — долг */
   panel(yC,HC,topC,'Мой реальный долг — начислено минус оплачено, ₽');
-  const dp=data.map((d,i)=>[PL+i*bw+bw/2,sc(d.real,yC,HC,topC)]);
+  const dp=data.map((d,i)=>d.real==null?null:[PL+i*bw+bw/2,sc(d.real,yC,HC,topC)]).filter(Boolean);
+  if(dp.length){
   s+=`<path d="${line(dp)} L ${dp[dp.length-1][0].toFixed(1)} ${(yC+HC).toFixed(1)} L ${dp[0][0].toFixed(1)} ${(yC+HC).toFixed(1)} Z" fill="var(--s-rust)" opacity=".10"/>`;
   s+=`<path d="${line(dp)}" fill="none" stroke="var(--s-rust)" stroke-width="2" stroke-linejoin="round"/>`;
-  const lp=dp[dp.length-1], lv=data[data.length-1].real;
+  const lp=dp[dp.length-1], lv=data.filter(d=>d.real!=null).slice(-1)[0].real;
   s+=`<circle cx="${lp[0].toFixed(1)}" cy="${lp[1].toFixed(1)}" r="3.6" fill="var(--s-rust)" stroke="var(--surface)" stroke-width="2"/>`;
   s+=txt(lp[0]+7,lp[1]+4,f0(lv/1000)+'к',{a:'start',size:11.5,mono:1,w:600,fill:'var(--s-rust)'});
+  }
 
   s+=axisMS(data,PL,bw,axY,W,PR);
   data.forEach((d,i)=>{s+=`<rect class="hz" data-i="${i}" x="${(PL+i*bw).toFixed(1)}" y="${PT-6}" width="${bw.toFixed(1)}" height="${(axY-PT+6).toFixed(1)}" fill="transparent"/>`});
