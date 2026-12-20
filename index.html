@@ -216,7 +216,7 @@ details table{margin-top:10px;font-size:12.5px}
 
 <section class="band">
   <div class="head"><span class="eyebrow">Деньги</span><h2>Начисления, платежи и долг</h2></div>
-  <p class="lede">Последние 12 месяцев. Последние 24 месяца, три полосы с общей осью времени: начислено, оплачено и реальный долг — начисленное за всю историю минус всё оплаченное. Числа над столбцами — тысячи ₽.</p>
+  <p class="lede">Последние 24 месяца, три полосы с общей осью времени: начислено, оплачено и реальный долг — начисленное за всю историю минус всё оплаченное. Числа над столбцами — тысячи ₽.</p>
   <div class="panel">
     <div class="legend">
       <span><i style="background:var(--slate)"></i>Начислено за месяц</span>
@@ -313,36 +313,41 @@ const esc = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;');
 
 /* ---------- шапка ---------- */
 $('#asof').textContent = 'собрано '+M.today;
-const LR = D.money[D.money.length-1];
-const PAY = {d:'31 августа 2026', kv:48128.96, mm:4686.09, sum:M.my_last_sum};
-const PREV= {d:'13.07.2026', sum:M.uk_last_sum};
+const lastPeriod=M.last_receipt.slice(3)+'-'+M.last_receipt.slice(0,2);
+const LR=D.money.find(x=>x.p===lastPeriod);
+if(!LR||LR.nach==null)throw new Error('Нет полного последнего периода');
+const PAY={d:M.my_last_date,kv:M.my_last_kv,mm:M.my_last_mm,sum:M.my_last_sum};
+const firstPeriod=D.money[0].p.slice(5)+'.'+D.money[0].p.slice(0,4);
+const structureStart=new Date(Date.UTC(+lastPeriod.slice(0,4),+lastPeriod.slice(5)-12,1));
+const structureRange=String(structureStart.getUTCMonth()+1).padStart(2,'0')+'.'+structureStart.getUTCFullYear()+' — '+M.last_receipt;
+document.querySelectorAll('.figsub').forEach(el=>{if(el.textContent.includes('сентябрь 2025'))el.textContent=structureRange});
 
 $('#hero').innerHTML = `
  <div class="eq">
   <div class="eq-cell">
     <div class="eq-lab">Долг по квитанции УК</div>
     <div class="eq-val">${fmt(M.debt_uk)} ₽</div>
-    <div class="eq-sub">квитанция за август 2026</div>
+    <div class="eq-sub">квитанция за ${M.last_receipt}</div>
   </div>
   <div class="eq-op">−</div>
   <div class="eq-cell">
-    <div class="eq-lab" data-op="−">Платёж в пути</div>
+    <div class="eq-lab" data-op="−">Разница учётных балансов</div>
     <div class="eq-val">${fmt(M.gap)} ₽</div>
-    <div class="eq-sub">отправлен 31.08, ещё не зачтён</div>
+    <div class="eq-sub">${Math.abs(M.gap)<0.01?"балансы совпадают":"причину нужно сверить"}</div>
   </div>
   <div class="eq-op">=</div>
   <div class="eq-cell now">
-    <div class="eq-lab" data-op="=">Фактически к оплате</div>
+    <div class="eq-lab" data-op="=">Баланс по документам</div>
     <div class="eq-val">${fmt(M.debt_my)} ₽</div>
-    <div class="eq-sub">это начисления за август</div>
+    <div class="eq-sub">по внесённым начислениям и платежам</div>
   </div>
  </div>
- <p class="hero-note">Вы заплатили <b>31 августа</b>, УК получила деньги уже в сентябре — в августовскую квитанцию они не попали.
-  Она увидит их в сентябрьской, и цифры сойдутся. Чтобы так не выходило, <b>платить до 25 числа</b>.</p>`;
+ <p class="hero-note">Последняя учтённая квитанция: <b>${M.last_receipt}</b>. ${Math.abs(M.gap)<0.01?'Баланс внесённых данных совпадает с этой квитанцией.':'Баланс внесённых данных расходится с этой квитанцией; требуется сверка.'}
+  Это не подтверждённый долг на сегодня: более поздние начисления и платежи могли ещё не поступить.</p>`;
 
 $('#events').innerHTML = `
  <div class="ev">
-   <div class="ev-h"><span class="ev-t">Последняя квитанция</span><span class="ev-d">за август 2026</span></div>
+   <div class="ev-h"><span class="ev-t">Последняя квитанция</span><span class="ev-d">за ${M.last_receipt}</span></div>
    <div class="ev-v">${fmt(LR.nach)} ₽</div>
    <div class="ev-split"><span>Квартира <b>${fmt(LR.kv)}</b></span><span>Паркинг <b>${fmt(LR.mm)}</b></span></div>
    <div class="ev-f">выставлена ${M.printed} · начислено за месяц, без прошлого долга</div>
@@ -351,7 +356,7 @@ $('#events').innerHTML = `
    <div class="ev-h"><span class="ev-t">Последний платёж</span><span class="ev-d">${PAY.d}</span></div>
    <div class="ev-v">${fmt(PAY.sum)} ₽</div>
    <div class="ev-split"><span>Квартира <b>${fmt(PAY.kv)}</b></span><span>Паркинг <b>${fmt(PAY.mm)}</b></span></div>
-   <div class="ev-f">Райффайзенбанк · до этого ${PREV.d} на ${fmt(PREV.sum)} ₽</div>
+   <div class="ev-f">Последняя оплата по квитанции: ${M.uk_last_date} · ${fmt(M.uk_last_sum)} ₽</div>
  </div>`;
 
 /* ---------- SVG утилиты ---------- */
@@ -399,7 +404,7 @@ function tipHide(){TT.classList.remove('on')}
 /* ---------- 1. деньги ---------- */
 (function(){
   const all=D.money; let cn=0,cp=0;
-  const full=all.map(d=>{cn+=d.nach;cp+=d.pay;return {...d,real:+(cn-cp).toFixed(2)}});
+  const full=all.map(d=>{if(d.nach==null)throw new Error('Нет начислений за '+d.p+'; график требует полного периода');cn+=d.nach;cp+=d.pay;return {...d,real:+(cn-cp).toFixed(2)}});
   const data=full.slice(-24);
   const W=700,PL=46,PR=38,PT=16,AX=54,GP=22;
   const HA=84,HB=84,HC=64;
@@ -456,11 +461,11 @@ function tipHide(){TT.classList.remove('on')}
   $('#money-side').innerHTML=`
     <div class="stat"><div class="stat-l">Начислено за всё время</div>
       <div class="stat-v">${f0(M.total_nach)} ₽</div>
-      <div class="stat-s">09.2020 — 08.2026, ${M.periods} месяца</div></div>
+      <div class="stat-s">${firstPeriod} — ${M.last_receipt}, ${M.periods} месяца</div></div>
     <div class="stat"><div class="stat-l">Оплачено за всё время</div>
       <div class="stat-v">${f0(M.total_pay)} ₽</div>
       <div class="stat-s">${M.payments} платежей</div></div>
-    <div class="stat-note">Разница <b>${fmt(M.debt_my)} ₽</b> — это и есть текущий долг</div>`;
+    <div class="stat-note">Разница <b>${fmt(M.debt_my)} ₽</b> — баланс внесённых данных, не проверка на сегодня</div>`;
 
   let t='<table><thead><tr><th>Месяц</th><th class="r">Квартира</th><th class="r">Паркинг</th><th class="r">Оплачено</th><th class="r">Долг по УК</th></tr></thead><tbody>';
   all.slice(-24).reverse().forEach(d=>{t+=`<tr><td class="num">${plab(d.p)}</td><td class="r num">${fmt(d.kv)}</td><td class="r num">${fmt(d.mm)}</td><td class="r num">${d.pay?fmt(d.pay):'—'}</td><td class="r num">${fmt(d.debt)}</td></tr>`});
@@ -680,7 +685,7 @@ function tipHide(){TT.classList.remove('on')}
   })();
 })();
 
-$('#foot').innerHTML=`<span>09.2020 — 08.2026 · ${M.periods} периодов · ${M.receipts} квитанций · ${M.payments} платежей</span>
+$('#foot').innerHTML=`<span>${firstPeriod} — ${M.last_receipt} · ${M.periods} периодов · ${M.receipts} квитанций · ${M.payments} платежей</span>
   <span>Источник: Свод_коммуналки.xlsx · собрано ${M.today}</span>`;
 }
 
